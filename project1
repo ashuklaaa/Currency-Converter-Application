@@ -1,0 +1,141 @@
+import requests 
+import tkinter as tk
+from tkinter import messagebox
+
+API_ENDPOINT = "https://api.exchangerate-api.com/v4/latest/USD"
+C_CODES = [
+    "USD", "EUR", "GBP", "JPY", "CAD", "AUD", "CHF", "CNY", "SEK", "INR"
+]
+
+class FxWidget:
+    
+    def __init__(self, root_window):
+        self.master = root_window
+        
+        self.master.title("Rate Checker Alpha") 
+        self.master.geometry("500x380") 
+        self.master.resizable(False, False)
+        self.master.configure(bg='#f0f0f0') 
+        
+        self.input_amount_str = tk.StringVar(root_window)
+        self.fromCode = tk.StringVar(root_window, value='USD') 
+        self.toCode = tk.StringVar(root_window, value='EUR')
+        self.status_msg = tk.StringVar(root_window, value="Idle, waiting for rates.")
+        
+        self.rateStore = {} 
+        
+        self._build_ui()
+        
+        self.getTheRates() 
+
+    def getTheRates(self):
+        try:
+            req = requests.get(API_ENDPOINT, timeout=8) 
+            req.raise_for_status() 
+            rate_json = req.json()
+            
+            if rate_json and rate_json.get('rates'):
+                self.rateStore = {k: v for k, v in rate_json['rates'].items() if k in C_CODES}
+                self.status_msg.set("Status: Rates are fresh and loaded.")
+            else:
+                messagebox.showerror("Data Issue", "Ugh, got a response but the rates key is missing. Bad data.")
+                self.status_msg.set("API Fail: Bad Data.")
+
+        except requests.exceptions.Timeout:
+            messagebox.showerror("Net Problem", "Did the connection die? Request timed out.")
+            self.status_msg.set("Timeout.")
+        except requests.exceptions.RequestException as e:
+            messagebox.showerror("Connection Error", f"Cannot connect to external service. Check proxy or URL: {e}")
+            self.status_msg.set("Connection Failure.")
+        except Exception as e:
+            messagebox.showerror("Broke", f"Something really weird broke: {e}")
+            self.status_msg.set("Fatal Unknown Error.")
+
+
+    def _build_ui(self):
+        
+        t_lbl = tk.Label(self.master, text="Exchange Rate Calculator", font=("Times New Roman", 20), bg="#f0f0f0", fg="#4b4b4b") 
+        t_lbl.pack(pady=10)
+
+        input_f = tk.Frame(self.master, bg="#f0f0f0")
+        input_f.pack(pady=5, padx=30, fill='x')
+
+        tk.Label(input_f, text="Amount:", font=("Arial", 11), bg="#f0f0f0", fg="#333").grid(row=0, column=0, padx=5, pady=5, sticky='w')
+        amount_box = tk.Entry(input_f, textvariable=self.input_amount_str, font=("Courier New", 14), bd=4, relief="ridge") 
+        amount_box.grid(row=0, column=1, padx=5, pady=5, sticky='ew')
+        input_f.grid_columnconfigure(1, weight=1)
+
+        dd_frame = tk.Frame(self.master, bg="#f0f0f0")
+        dd_frame.pack(pady=10, padx=30, fill='x')
+
+        tk.Label(dd_frame, text="FROM:", font=("Arial", 11), bg="#f0f0f0", fg="#333").grid(row=0, column=0, padx=5, pady=5)
+        from_menu = tk.OptionMenu(dd_frame, self.fromCode, *C_CODES)
+        from_menu.config(font=("Arial", 11), bg="#d9d9d9", activebackground="#c9c9c9", width=8, relief="flat", bd=1) 
+        from_menu["menu"].config(font=("Arial", 11))
+        from_menu.grid(row=0, column=1, padx=15, pady=5) 
+
+        tk.Label(dd_frame, text="TO:", font=("Arial", 11), bg="#f0f0f0", fg="#333").grid(row=0, column=2, padx=5, pady=5)
+        to_menu = tk.OptionMenu(dd_frame, self.toCode, *C_CODES)
+        to_menu.config(font=("Arial", 11), bg="#d9d9d9", activebackground="#c9c9c9", width=8, relief="flat", bd=1)
+        to_menu["menu"].config(font=("Arial", 11))
+        to_menu.grid(row=0, column=3, padx=15, pady=5)
+
+        dd_frame.grid_columnconfigure(0, weight=1)
+        dd_frame.grid_columnconfigure(4, weight=1)
+
+        btn = tk.Button(self.master, text="GO", command=self.handleConvertClick, 
+                                   font=("Arial", 14, "bold"), bg="#3a87ad", fg="white", 
+                                   activebackground="#2a6496", activeforeground="white", 
+                                   relief="raised", bd=2, padx=30, pady=10) 
+        btn.pack(pady=30)
+
+        result_lbl = tk.Label(self.master, textvariable=self.status_msg, font=("Arial", 16), bg="#f0f0f0", fg="#d9534f") 
+        result_lbl.pack(pady=5)
+
+    def handleConvertClick(self):
+        
+        c_from = self.fromCode.get()
+        c_to = self.toCode.get()
+        
+        if not self.rateStore: 
+            self.status_msg.set("Error: Cannot calculate, rates empty.")
+            messagebox.showerror("Error", "No rates! Can't calculate anything.")
+            return
+
+        try:
+            input_str = self.input_amount_str.get()
+            amt_val = float(input_str)
+            
+            if amt_val <= 0:
+                 self.status_msg.set("Amount needs to be > 0.")
+                 messagebox.showerror("Input Invalid", "It needs to be a positive number. No cheating.")
+                 return
+        except ValueError:
+            self.status_msg.set("Not a number.")
+            messagebox.showerror("Input Error", "Please use actual digits for the amount.")
+            return
+
+        try:
+            r_from = self.rateStore[c_from]
+            r_to = self.rateStore[c_to]
+
+            usd_val = amt_val / r_from
+            final_res = usd_val * r_to
+            
+            res_str = f"Result: {amt_val:,.2f} {c_from} is exactly {final_res:,.2f} {c_to}"
+            self.status_msg.set(res_str)
+            
+        except KeyError as e:
+            messagebox.showerror("Missing Code", f"The currency {e} wasn't recognized. Internal error.")
+            self.status_msg.set("Logic Error: Code Missing.")
+        except Exception as e:
+            messagebox.showerror("Math Fail", f"Something broke during conversion math: {e}")
+            self.status_msg.set("Conversion Calc Failed.")
+
+
+#Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+# PowerShell command: .\venv\Scripts\activate
+if __name__ == "__main__":
+    app_root = tk.Tk()
+    app = FxWidget(app_root)
+    app_root.mainloop()
